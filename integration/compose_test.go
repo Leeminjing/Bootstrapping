@@ -47,7 +47,7 @@ type touchstoneFixture struct {
 	service  *evaluation.Service
 }
 
-func startTouchstone(t *testing.T) touchstoneFixture {
+func startTouchstone(t *testing.T, projectEvidence bool) touchstoneFixture {
 	t.Helper()
 	t.Setenv("AWS_ACCESS_KEY_ID", "bootstrapping")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "integration-only")
@@ -58,15 +58,22 @@ func startTouchstone(t *testing.T) touchstoneFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	analytics, err := evidence.OpenClickHouse(ctx, clickhouseDSN)
-	if err != nil {
-		t.Fatal(err)
+	var analytics *evidence.Analytics
+	if projectEvidence {
+		analytics, err = evidence.OpenClickHouse(ctx, clickhouseDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = analytics.Close() })
 	}
-	t.Cleanup(func() { _ = analytics.Close() })
 	store := evidence.New(pool, blobs, analytics)
 	control := &fixtureSandbox{attempts: map[string]int{}}
 	service := evaluation.New(pool, catalog.New(pool, store, nil), store, evaluation.NewSandboxRunner(control, blobs))
-	return touchstoneFixture{origin: launchAPI(t, dsn, queue), queue: queue, evidence: store, service: service}
+	fixture := touchstoneFixture{origin: launchAPI(t, dsn, queue), queue: queue, service: service}
+	if projectEvidence {
+		fixture.evidence = store
+	}
+	return fixture
 }
 
 func openFixturePostgres(t *testing.T) (*pgxpool.Pool, string, string) {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"bootstrapping/internal/catalog"
 	"bootstrapping/internal/evaluation"
@@ -16,10 +17,11 @@ import (
 )
 
 func TestTouchstoneExperiment(t *testing.T) {
-	if os.Getenv("BOOTSTRAPPING_COMPOSE_TEST") != "1" {
-		t.Skip("set BOOTSTRAPPING_COMPOSE_TEST=1 after starting the local Compose services")
+	projectEvidence := os.Getenv("BOOTSTRAPPING_COMPOSE_TEST") == "1"
+	if !projectEvidence && os.Getenv("BOOTSTRAPPING_CONTROL_TEST") != "1" {
+		t.Skip("set BOOTSTRAPPING_COMPOSE_TEST=1 or BOOTSTRAPPING_CONTROL_TEST=1 after starting the matching Compose services")
 	}
-	f := startTouchstone(t)
+	f := startTouchstone(t, projectEvidence)
 	api := requestClient{t: t, origin: f.origin}
 	const projects = "/api/v1/projects"
 	api.do("GET", projects, nil, http.StatusUnauthorized, nil)
@@ -105,13 +107,34 @@ func TestTouchstoneExperiment(t *testing.T) {
 	api.do("GET", experimentPath+"/"+submitted.ID+"/archived", nil, http.StatusConflict, nil)
 
 	f.startWorker(t)
-	api.awaitAnalysis(experimentPath + "/" + submitted.ID + "/events")
-	api.awaitAnalysis(experimentPath + "/" + reference.ID + "/events")
-	var result evaluation.ArchivedResult
-	api.do("GET", experimentPath+"/"+submitted.ID+"/archived", nil, http.StatusOK, &result)
+	result := api.awaitArchive(experimentPath + "/" + submitted.ID + "/archived")
 	if score := result.Scores["accuracy"]; score.Value == nil || *score.Value != 0 || score.Valid != 1 || score.Missing != 1 || score.Expected != 2 {
 		t.Fatalf("formal aggregation lost zero or conflated missing with a score: %+v", score)
 	}
+	baselineResult := api.awaitArchive(experimentPath + "/" + reference.ID + "/archived")
+	if score := baselineResult.Scores["accuracy"]; score.Value == nil || *score.Value != 1 || score.Valid != 2 || score.Missing != 0 {
+		t.Fatalf("baseline did not archive both scores: %+v", score)
+	}
+	t.Run("analysis_projection", func(t *testing.T) {
+		api.t = t
+		if !projectEvidence {
+			var progress evaluation.Experiment
+			path := experimentPath + "/" + submitted.ID
+			api.do("GET", path+"/progress", nil, http.StatusOK, &progress)
+			if progress.State != "awaiting_analysis" || progress.AnalysisReady || progress.CompletedSamples != progress.TotalSamples {
+				t.Fatalf("settled experiment did not report that projection is pending: %+v", progress)
+			}
+			api.do("GET", path+"/items/"+item.ID+"/evidence", nil, http.StatusServiceUnavailable, nil)
+			t.Skip("enable BOOTSTRAPPING_COMPOSE_TEST=1 with a running ClickHouse to verify projection, SSE, comparisons, and evidence retrieval")
+		}
+		api.checkAnalysis(experimentPath, projectPath, otherPath, submitted, reference, item)
+	})
+}
+
+func (api requestClient) checkAnalysis(experimentPath, projectPath, otherPath string, submitted, reference evaluation.Experiment, item catalog.DatasetItem) {
+	api.t.Helper()
+	api.awaitAnalysis(experimentPath + "/" + submitted.ID + "/events")
+	api.awaitAnalysis(experimentPath + "/" + reference.ID + "/events")
 	var resultEvidence evidence.TrialEvidence
 	api.do("GET", experimentPath+"/"+submitted.ID+"/items/"+item.ID+"/evidence", nil, http.StatusOK, &resultEvidence)
 	var valid *evidence.TrialResult
@@ -123,25 +146,25 @@ func TestTouchstoneExperiment(t *testing.T) {
 		}
 	}
 	if len(trialByID) != 4 || valid == nil || len(valid.Scores) != 1 || valid.Scores[0].Value != 0 {
-		t.Fatalf("per-attempt evidence did not include the expected retries and zero: %+v", resultEvidence.Trials)
+		api.t.Fatalf("per-attempt evidence did not include the expected retries and zero: %+v", resultEvidence.Trials)
 	}
 	if previous := trialByID[valid.RetryOf]; previous.Status != "failed" || previous.Sample != valid.Sample {
-		t.Fatalf("retry did not retain the failed attempt and sample: %+v", valid)
+		api.t.Fatalf("retry did not retain the failed attempt and sample: %+v", valid)
 	}
 	var trace evidence.Trace
 	api.do("GET", projectPath+"/traces/"+resultEvidence.Item.TraceID, nil, http.StatusOK, &trace)
 	if trace.ExperimentID != submitted.ID || trace.RevisionID != item.RevisionID || len(trace.Observations) < 5 {
-		t.Fatalf("experiment trace did not show the frozen item and its attempts: %+v", trace)
+		api.t.Fatalf("experiment trace did not show the frozen item and its attempts: %+v", trace)
 	}
 	path := projectPath + "/trials/" + valid.TrialID + "/artifacts/files/answer.txt"
 	if data := api.do("GET", path, nil, http.StatusOK, nil); string(data) != "declared answer" {
-		t.Fatalf("S3 artifact download returned %q", data)
+		api.t.Fatalf("S3 artifact download returned %q", data)
 	}
 	api.do("GET", otherPath+"/trials/"+valid.TrialID+"/artifacts/files/answer.txt", nil, http.StatusNotFound, nil)
 	var comparison evidence.Comparison
 	api.do("GET", experimentPath+"/"+submitted.ID+"/compare?baseline="+url.QueryEscape(reference.ID), nil, http.StatusOK, &comparison)
 	if !comparison.Comparable || len(comparison.Items) != 1 || comparison.Items[0].Deltas["accuracy"] != -1 {
-		t.Fatalf("comparison used a different dataset revision or lost the zero result: %+v", comparison)
+		api.t.Fatalf("comparison used a different dataset revision or lost the zero result: %+v", comparison)
 	}
 }
 
@@ -195,6 +218,32 @@ func (c requestClient) do(method, path string, body any, status int, result any)
 		}
 	}
 	return data
+}
+
+func (c requestClient) awaitArchive(path string) evaluation.ArchivedResult {
+	c.t.Helper()
+	deadline := time.Now().Add(35 * time.Second)
+	for time.Now().Before(deadline) {
+		res := c.request("GET", path, nil)
+		data, err := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		if res.StatusCode == http.StatusOK {
+			var result evaluation.ArchivedResult
+			if err := json.Unmarshal(data, &result); err != nil {
+				c.t.Fatal(err)
+			}
+			return result
+		}
+		if res.StatusCode != http.StatusConflict {
+			c.t.Fatalf("GET %s returned %d while awaiting archive: %s", path, res.StatusCode, data)
+		}
+		time.Sleep(125 * time.Millisecond)
+	}
+	c.t.Fatalf("no formal archive was available at %s", path)
+	return evaluation.ArchivedResult{}
 }
 
 func (c requestClient) awaitAnalysis(path string) {

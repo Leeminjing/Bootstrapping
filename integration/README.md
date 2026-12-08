@@ -14,6 +14,8 @@ The test builds and starts the Touchstone API, signs in to the local Keycloak re
 
 The test controller supplies predictable Agent and Verifier results at the sandbox boundary. Deployment validation requires Linux/KVM with Kubernetes, Kata, and Cilium to run the actual images and verify isolation and cleanup. Image builds and live model calls require their corresponding deployed services.
 
+To run the same signed-in HTTP scenario through formal PostgreSQL archive without the analysis projection, start `postgres temporal s3 keycloak`, set `BOOTSTRAPPING_CONTROL_TEST=1` in place of `BOOTSTRAPPING_COMPOSE_TEST`, and rerun `TestTouchstoneExperiment`.
+
 To exercise durable workflow dispatch, an activity transport interruption, fresh trial retries, sandbox cleanup, and formal archiving independently of the workbench and projection services, run the PostgreSQL and Temporal test.
 
 ```powershell
