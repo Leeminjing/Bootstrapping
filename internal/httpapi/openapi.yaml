@@ -1,0 +1,1153 @@
+openapi: "3.1.0"
+info:
+  title: "Touchstone and Bootstrapping"
+  version: "1.0.0"
+  description: "Project-scoped evaluation control plane. Optimization routes are available in Bootstrapping deployments."
+security: [{"oidcBearer":[]}]
+paths:
+  "/api/v1/auth/config":
+    get:
+      summary: "Get the browser login configuration"
+      tags: ["Authentication"]
+      security: []
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/AuthConfig"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects":
+    get:
+      summary: "List accessible projects"
+      tags: ["Projects"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Project"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Create a project"
+      tags: ["Projects"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ProjectInput"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Project"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/access":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List project access"
+      tags: ["Projects"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/ProjectAccess"}
+        default: {"$ref":"#/components/responses/Failure"}
+    put:
+      summary: "Grant, replace or revoke project access"
+      tags: ["Projects"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ProjectAccess"}
+      responses:
+        "204":
+          description: "No content"
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/datasets":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List datasets"
+      tags: ["Datasets"]
+      parameters: [{"name":"after","in":"query","description":"Last identifier from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Dataset"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Create a dataset"
+      tags: ["Datasets"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/DatasetInput"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Dataset"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/datasets/{dataset}/items":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"dataset","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read the dataset and use cases as of a timestamp"
+      tags: ["Datasets"]
+      parameters: [{"name":"at","in":"query","description":"RFC3339 snapshot timestamp","required":false,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DatasetSnapshot"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Create the first revision of a dataset item"
+      tags: ["Datasets"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ItemInput"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DatasetItem"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/datasets/{dataset}/items/{item}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"dataset","in":"path","required":true,"schema":{"type":"string"}},{"name":"item","in":"path","required":true,"schema":{"type":"string"}}]
+    put:
+      summary: "Append a revision against the previous revision"
+      tags: ["Datasets"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ItemInput"}
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DatasetItem"}
+        default: {"$ref":"#/components/responses/Failure"}
+    delete:
+      summary: "End membership at the given current revision"
+      tags: ["Datasets"]
+      parameters: [{"name":"revision_id","in":"query","description":"Expected current revision","required":true,"schema":{"type":"string"}}]
+      responses:
+        "204":
+          description: "No content"
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/tasks":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List published task versions"
+      tags: ["Catalog"]
+      parameters: [{"name":"after","in":"query","description":"Last identifier from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Task"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Publish an immutable task version"
+      tags: ["Catalog"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/Task"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Task"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/verifiers":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List published verifier versions"
+      tags: ["Catalog"]
+      parameters: [{"name":"after","in":"query","description":"Last identifier from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Verifier"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Publish an immutable verifier and scoring contract"
+      tags: ["Catalog"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/Verifier"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Verifier"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/agents":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List fixed agent execution references"
+      tags: ["Catalog"]
+      parameters: [{"name":"after","in":"query","description":"Last identifier from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/AgentExecution"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Register a fixed image and agent execution reference"
+      tags: ["Catalog"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/AgentExecution"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/AgentExecution"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/images/build":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    post:
+      summary: "Build and publish an execution image under the project"
+      tags: ["Catalog"]
+      parameters: [{"name":"Idempotency-Key","in":"header","description":"Stable client key. Experiment submission also accepts idempotency_key in its body.","required":true,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ImageInput"}
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/ImageResult"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List experiments"
+      tags: ["Experiments"]
+      parameters: [{"name":"after","in":"query","description":"Last identifier from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Experiment"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Freeze the evaluation plan and submit an experiment"
+      tags: ["Experiments"]
+      parameters: [{"name":"Idempotency-Key","in":"header","description":"Stable client key. Experiment submission also accepts idempotency_key in its body.","required":false,"schema":{"type":"string"}}]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/ExperimentInput"}
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Experiment"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read committed experiment progress"
+      tags: ["Experiments"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Experiment"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/progress":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read a snapshot for stream recovery"
+      tags: ["Experiments"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Experiment"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/events":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Subscribe to experiment snapshots"
+      tags: ["Experiments"]
+      parameters: [{"name":"Last-Event-ID","in":"header","description":"Resume the committed progress stream after this revision","required":false,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "text/event-stream":
+              schema: {"type":"string"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/archived":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read formally archived scores and coverage"
+      tags: ["Experiments"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/ArchivedResult"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/cancel":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    post:
+      summary: "Request cancellation of the experiment job"
+      tags: ["Experiments"]
+      responses:
+        "204":
+          description: "No content"
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/compare":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Compare two experiments and align their fixed case revisions"
+      tags: ["Analysis"]
+      parameters: [{"name":"baseline","in":"query","description":"Baseline experiment identifier","required":true,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Comparison"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/experiments/{experiment}/items/{item}/evidence":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"experiment","in":"path","required":true,"schema":{"type":"string"}},{"name":"item","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read the case and its trial evidence"
+      tags: ["Analysis"]
+      parameters: [{"name":"trial_id","in":"query","description":"Limit records to one trial","required":false,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TrialEvidence"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/trials/{trial}/artifacts/{key}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"trial","in":"path","required":true,"schema":{"type":"string"}},{"name":"key","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Download an authorized artifact"
+      tags: ["Analysis"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/octet-stream":
+              schema:
+                type: "string"
+                format: "binary"
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/traces":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List trace metadata"
+      tags: ["Analysis"]
+      parameters: [{"name":"cursor","in":"query","description":"Cursor from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema:
+                type: "array"
+                items: {"$ref":"#/components/schemas/Trace"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Archive a production trace and observations"
+      tags: ["Analysis"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/Trace"}
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/TraceRef"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/traces/{trace}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"trace","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read the trace and its observations"
+      tags: ["Analysis"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Trace"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimizations":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List optimization runs"
+      tags: ["Optimization"]
+      parameters: [{"name":"cursor","in":"query","description":"Cursor from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}},{"name":"agent_id","in":"query","description":"Filter to one agent","required":false,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/RunPage"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Freeze a reference and start optimization"
+      tags: ["Optimization"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/RunInput"}
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Run"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimizations/{run}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"run","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read run progress and associated experiments"
+      tags: ["Optimization"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Run"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimizations/{run}/events":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"run","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Subscribe to committed optimization progress"
+      tags: ["Optimization"]
+      parameters: [{"name":"Last-Event-ID","in":"header","description":"Resume the committed progress stream after this revision","required":false,"schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "text/event-stream":
+              schema: {"type":"string"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimizations/{run}/cancel":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"run","in":"path","required":true,"schema":{"type":"string"}}]
+    post:
+      summary: "Request cancellation of an optimization run"
+      tags: ["Optimization"]
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Run"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimization-sessions/{session}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"session","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "Read the session and its cell history"
+      tags: ["Optimization"]
+      parameters: [{"name":"cursor","in":"query","description":"Cursor from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Session"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/optimization-sessions/{session}/cells/{cell}":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"session","in":"path","required":true,"schema":{"type":"string"}},{"name":"cell","in":"path","required":true,"schema":{"type":"integer"}}]
+    get:
+      summary: "Read one cell and its recorded output"
+      tags: ["Optimization"]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Cell"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/agents/{agent}/versions":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"agent","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List version history and the current reference"
+      tags: ["Optimization"]
+      parameters: [{"name":"cursor","in":"query","description":"Cursor from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Versions"}
+        default: {"$ref":"#/components/responses/Failure"}
+    post:
+      summary: "Seal an initial version and initialize the reference"
+      tags: ["Optimization"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/VersionInput"}
+      responses:
+        "201":
+          description: "Created"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/Version"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/agents/{agent}/version-decisions":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"agent","in":"path","required":true,"schema":{"type":"string"}}]
+    get:
+      summary: "List adoption, retention and rollback decisions"
+      tags: ["Optimization"]
+      parameters: [{"name":"cursor","in":"query","description":"Cursor from the preceding page","required":false,"schema":{"type":"string"}},{"name":"limit","in":"query","description":"Maximum records","required":false,"schema":{"type":"integer"}}]
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/DecisionPage"}
+        default: {"$ref":"#/components/responses/Failure"}
+  "/api/v1/projects/{project}/agents/{agent}/rollback":
+    parameters: [{"name":"project","in":"path","required":true,"schema":{"type":"string"}},{"name":"agent","in":"path","required":true,"schema":{"type":"string"}}]
+    post:
+      summary: "Atomically switch to a sealed historical version"
+      tags: ["Optimization"]
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"$ref":"#/components/schemas/RollbackInput"}
+      responses:
+        "200":
+          description: "Success"
+          content:
+            "application/json":
+              schema: {"$ref":"#/components/schemas/VersionDecision"}
+        default: {"$ref":"#/components/responses/Failure"}
+components:
+  securitySchemes:
+    oidcBearer:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  responses:
+    Failure:
+      description: "Request rejected or could not be completed"
+      content:
+        "application/json":
+          schema: {"$ref":"#/components/schemas/Error"}
+  schemas:
+    Error:
+      type: "object"
+      required: ["error"]
+      properties:
+        error: {"type":"string"}
+    AuthConfig:
+      type: "object"
+      required: ["issuer","client_id","rsi_enabled"]
+      properties:
+        issuer: {"type":"string"}
+        client_id: {"type":"string"}
+        rsi_enabled: {"type":"boolean"}
+    ProjectInput:
+      type: "object"
+      required: ["name"]
+      properties:
+        name: {"type":"string"}
+    Project:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        role: {"type":"string"}
+        created_at:
+          type: "string"
+          format: "date-time"
+    ProjectAccess:
+      type: "object"
+      required: ["subject","role"]
+      properties:
+        subject: {"type":"string"}
+        role:
+          type: "string"
+          enum: ["read","operate","manage",""]
+    DatasetInput:
+      type: "object"
+      required: ["name"]
+      properties:
+        name: {"type":"string"}
+        input_schema: {}
+        output_schema: {}
+    Dataset:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        input_schema: {}
+        output_schema: {}
+        created_at:
+          type: "string"
+          format: "date-time"
+        version_at:
+          type: "string"
+          format: "date-time"
+    DatasetSnapshot:
+      type: "object"
+      properties:
+        dataset: {"$ref":"#/components/schemas/Dataset"}
+        at:
+          type: "string"
+          format: "date-time"
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/DatasetItem"}
+    TraceSource:
+      type: "object"
+      required: ["trace_id"]
+      properties:
+        trace_id: {"type":"string"}
+        observation_id: {"type":"string"}
+    ItemInput:
+      type: "object"
+      required: ["input","expected_output","task_ref"]
+      properties:
+        input: {}
+        expected_output: {}
+        task_ref: {"type":"string"}
+        previous_revision_id: {"type":"string"}
+        metadata: {}
+        source: {"$ref":"#/components/schemas/TraceSource"}
+    DatasetItem:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        revision_id: {"type":"string"}
+        dataset_id: {"type":"string"}
+        task_ref: {"type":"string"}
+        input: {}
+        expected_output: {}
+        metadata: {}
+        source: {"$ref":"#/components/schemas/TraceSource"}
+        valid_from:
+          type: "string"
+          format: "date-time"
+        task: {"$ref":"#/components/schemas/Task"}
+        verifier: {"$ref":"#/components/schemas/Verifier"}
+    Task:
+      type: "object"
+      required: ["ref","image","verifier_ref"]
+      properties:
+        ref: {"type":"string"}
+        image: {"type":"string"}
+        instruction: {"type":"string"}
+        verifier_ref: {"type":"string"}
+        command:
+          type: "array"
+          items: {"type":"string"}
+        initial_files:
+          type: "object"
+          additionalProperties: {"type":"string"}
+    Verifier:
+      type: "object"
+      required: ["ref","metrics"]
+      properties:
+        ref: {"type":"string"}
+        image: {"type":"string"}
+        command:
+          type: "array"
+          items: {"type":"string"}
+        private: {"type":"boolean"}
+        metrics:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Metric"}
+        artifacts:
+          type: "array"
+          items: {"type":"string"}
+    Metric:
+      type: "object"
+      required: ["name"]
+      properties:
+        name: {"type":"string"}
+        min: {"type":"number"}
+        max: {"type":"number"}
+        required: {"type":"boolean"}
+    AgentExecution:
+      type: "object"
+      required: ["agent_id","ref","version","image"]
+      properties:
+        agent_id: {"type":"string"}
+        ref: {"type":"string"}
+        version: {"type":"string"}
+        image: {"type":"string"}
+        command:
+          type: "array"
+          items: {"type":"string"}
+    ImageInput:
+      type: "object"
+      required: ["name","dockerfile"]
+      properties:
+        name: {"type":"string"}
+        dockerfile: {"type":"string"}
+        files:
+          type: "array"
+          items:
+            type: "object"
+            required: ["path","content"]
+            properties:
+              path: {"type":"string"}
+              content:
+                type: "string"
+                contentEncoding: "base64"
+    ImageResult:
+      type: "object"
+      properties:
+        image_ref: {"type":"string"}
+        digest: {"type":"string"}
+    PlanInput:
+      type: "object"
+      required: ["dataset_id","model","samples","concurrency","timeout_seconds"]
+      properties:
+        dataset_id: {"type":"string"}
+        at:
+          type: "string"
+          format: "date-time"
+        item_ids:
+          type: "array"
+          items: {"type":"string"}
+        model: {"type":"string"}
+        model_options: {"type":"object"}
+        samples: {"type":"integer"}
+        concurrency: {"type":"integer"}
+        max_retries: {"type":"integer"}
+        timeout_seconds: {"type":"integer"}
+    ExperimentInput:
+      type: "object"
+      required: ["dataset_id","model","agent_ref","samples","concurrency","timeout_seconds"]
+      properties:
+        dataset_id: {"type":"string"}
+        at:
+          type: "string"
+          format: "date-time"
+        item_ids:
+          type: "array"
+          items: {"type":"string"}
+        model: {"type":"string"}
+        model_options: {"type":"object"}
+        samples: {"type":"integer"}
+        concurrency: {"type":"integer"}
+        max_retries: {"type":"integer"}
+        timeout_seconds: {"type":"integer"}
+        agent_ref: {"type":"string"}
+        idempotency_key: {"type":"string"}
+    FrozenPlan:
+      type: "object"
+      properties:
+        dataset_id: {"type":"string"}
+        at:
+          type: "string"
+          format: "date-time"
+        item_ids:
+          type: "array"
+          items: {"type":"string"}
+        model: {"type":"string"}
+        model_options: {"type":"object"}
+        samples: {"type":"integer"}
+        concurrency: {"type":"integer"}
+        max_retries: {"type":"integer"}
+        timeout_seconds: {"type":"integer"}
+        fingerprint: {"type":"string"}
+        items:
+          type: "array"
+          items: {"type":"object"}
+    Experiment:
+      type: "object"
+      properties:
+        id: {"type":"string"}
+        project_id: {"type":"string"}
+        job_id: {"type":"string"}
+        agent_ref: {"type":"string"}
+        state: {"type":"string"}
+        plan: {"$ref":"#/components/schemas/FrozenPlan"}
+        revision: {"type":"integer"}
+        created_at:
+          type: "string"
+          format: "date-time"
+        updated_at:
+          type: "string"
+          format: "date-time"
+        analysis_ready: {"type":"boolean"}
+        completed_samples: {"type":"integer"}
+        total_samples: {"type":"integer"}
+    MetricResult:
+      type: "object"
+      properties:
+        metric: {"type":"string"}
+        value: {"type":["number","null"]}
+        valid: {"type":"integer"}
+        expected: {"type":"integer"}
+        missing: {"type":"integer"}
+    ArchivedResult:
+      type: "object"
+      properties:
+        experiment_id: {"type":"string"}
+        cancelled: {"type":"boolean"}
+        scores:
+          type: "object"
+          additionalProperties: {"$ref":"#/components/schemas/MetricResult"}
+        items:
+          type: "object"
+          additionalProperties:
+            type: "object"
+            additionalProperties: {"$ref":"#/components/schemas/MetricResult"}
+        item_coverage:
+          type: "object"
+          additionalProperties: {"$ref":"#/components/schemas/MetricResult"}
+    TraceRef:
+      type: "object"
+      properties:
+        trace_id: {"type":"string"}
+    Observation:
+      type: "object"
+      required: ["observation_id","kind","name"]
+      properties:
+        observation_id: {"type":"string"}
+        parent_observation_id: {"type":"string"}
+        kind: {"type":"string"}
+        name: {"type":"string"}
+        start_time:
+          type: "string"
+          format: "date-time"
+        end_time:
+          type: "string"
+          format: "date-time"
+        data: {}
+    Trace:
+      type: "object"
+      required: ["trace_id","name"]
+      properties:
+        trace_id: {"type":"string"}
+        experiment_id: {"type":"string"}
+        item_id: {"type":"string"}
+        revision_id: {"type":"string"}
+        name: {"type":"string"}
+        data: {}
+        observations:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Observation"}
+        created_at:
+          type: "string"
+          format: "date-time"
+    Score:
+      type: "object"
+      properties:
+        score_id: {"type":"string"}
+        metric: {"type":"string"}
+        value: {"type":"number"}
+        verifier_ref: {"type":"string"}
+    Artifact:
+      type: "object"
+      properties:
+        key: {"type":"string"}
+        content_type: {"type":"string"}
+        sha256: {"type":"string"}
+        size: {"type":"integer"}
+    Trial:
+      type: "object"
+      properties:
+        trial_id: {"type":"string"}
+        trace_id: {"type":"string"}
+        retry_of: {"type":"string"}
+        sample: {"type":"integer"}
+        status: {"type":"string"}
+        error: {"type":"string"}
+        output: {}
+        scores:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Score"}
+        observations:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Observation"}
+        artifacts:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Artifact"}
+    Aggregate:
+      type: "object"
+      properties:
+        score_id: {"type":"string"}
+        value: {"type":["number","null"]}
+        valid: {"type":"integer"}
+        planned: {"type":"integer"}
+        missing: {"type":"integer"}
+    ProjectedItem:
+      type: "object"
+      properties:
+        item_id: {"type":"string"}
+        revision_id: {"type":"string"}
+        trace_id: {"type":"string"}
+        scores:
+          type: "object"
+          additionalProperties: {"$ref":"#/components/schemas/Aggregate"}
+    TrialEvidence:
+      type: "object"
+      properties:
+        item: {"$ref":"#/components/schemas/ProjectedItem"}
+        trials:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Trial"}
+    Comparison:
+      type: "object"
+      properties:
+        candidate_id: {"type":"string"}
+        baseline_id: {"type":"string"}
+        comparable: {"type":"boolean"}
+        items:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              item_id: {"type":"string"}
+              revision_id: {"type":"string"}
+              candidate: {"$ref":"#/components/schemas/ProjectedItem"}
+              baseline: {"$ref":"#/components/schemas/ProjectedItem"}
+              deltas:
+                type: "object"
+                additionalProperties: {"type":"number"}
+    Budget:
+      type: "object"
+      required: ["proposals","cells","model_tokens","build_seconds"]
+      properties:
+        proposals: {"type":"integer"}
+        cells: {"type":"integer"}
+        model_tokens: {"type":"integer"}
+        build_seconds: {"type":"integer"}
+    Acceptance:
+      type: "object"
+      required: ["metric","direction","minimum_improvement","minimum_coverage"]
+      properties:
+        metric: {"type":"string"}
+        direction:
+          type: "string"
+          enum: ["maximize","minimize"]
+        minimum_improvement: {"type":"number"}
+        minimum_coverage: {"type":"number"}
+        critical_items:
+          type: "object"
+          additionalProperties: {"type":"number"}
+    RunInput:
+      type: "object"
+      required: ["agent_id","optimizer_ref","experiment","budget","acceptance","idempotency_key"]
+      properties:
+        agent_id: {"type":"string"}
+        optimizer_ref: {"type":"string"}
+        experiment: {"$ref":"#/components/schemas/PlanInput"}
+        budget: {"$ref":"#/components/schemas/Budget"}
+        acceptance: {"$ref":"#/components/schemas/Acceptance"}
+        idempotency_key: {"type":"string"}
+    Run:
+      type: "object"
+      properties:
+        run_id: {"type":"string"}
+        agent_id: {"type":"string"}
+        reference_version_id: {"type":"string"}
+        optimizer_ref: {"type":"string"}
+        state: {"type":"string"}
+        budget: {"$ref":"#/components/schemas/Budget"}
+        acceptance: {"$ref":"#/components/schemas/Acceptance"}
+        cells_used: {"type":"integer"}
+        tokens_used: {"type":"integer"}
+        proposals:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Proposal"}
+        experiments:
+          type: "array"
+          items: {"$ref":"#/components/schemas/ExperimentLink"}
+        decision: {"$ref":"#/components/schemas/VersionDecision"}
+        created_at:
+          type: "string"
+          format: "date-time"
+        updated_at:
+          type: "string"
+          format: "date-time"
+    Proposal:
+      type: "object"
+      properties:
+        proposal_id: {"type":"string"}
+        position: {"type":"integer"}
+        title: {"type":"string"}
+        rationale: {"type":"string"}
+        allowed_paths:
+          type: "array"
+          items: {"type":"string"}
+        state: {"type":"string"}
+        session_id: {"type":"string"}
+        candidate_version_id: {"type":"string"}
+        error: {"type":"string"}
+    ExperimentLink:
+      type: "object"
+      properties:
+        experiment_id: {"type":"string"}
+        role: {"type":"string"}
+        version_id: {"type":"string"}
+        created_by_run: {"type":"boolean"}
+    Cell:
+      type: "object"
+      properties:
+        cell_no: {"type":"integer"}
+        code: {"type":"string"}
+        state: {"type":"string"}
+        stdout: {"type":"string"}
+        stderr: {"type":"string"}
+        error: {"type":"string"}
+        recoverable: {"type":"boolean"}
+        checkpoint_ref: {"type":"string"}
+        transcript_ref: {"type":"string"}
+        created_at:
+          type: "string"
+          format: "date-time"
+    Session:
+      type: "object"
+      properties:
+        session_id: {"type":"string"}
+        proposal_id: {"type":"string"}
+        optimizer_ref: {"type":"string"}
+        state: {"type":"string"}
+        environment_id: {"type":"string"}
+        checkpoint_ref: {"type":"string"}
+        created_at:
+          type: "string"
+          format: "date-time"
+        cells:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Cell"}
+        next_cursor: {"type":"integer"}
+    Version:
+      type: "object"
+      properties:
+        version_id: {"type":"string"}
+        agent_id: {"type":"string"}
+        agent_ref: {"type":"string"}
+        parent_version_id: {"type":"string"}
+        digest: {"type":"string"}
+        image: {"type":"string"}
+        command:
+          type: "array"
+          items: {"type":"string"}
+        created_at:
+          type: "string"
+          format: "date-time"
+    VersionInput:
+      type: "object"
+      required: ["image","command","files","idempotency_key"]
+      properties:
+        image: {"type":"string"}
+        command:
+          type: "array"
+          items: {"type":"string"}
+        files:
+          type: "object"
+          additionalProperties:
+            type: "string"
+            contentEncoding: "base64"
+        idempotency_key: {"type":"string"}
+    RollbackInput:
+      type: "object"
+      required: ["expected_version_id","target_version_id","reason","idempotency_key"]
+      properties:
+        expected_version_id: {"type":"string"}
+        target_version_id: {"type":"string"}
+        reason: {"type":"string"}
+        idempotency_key: {"type":"string"}
+    VersionDecision:
+      type: "object"
+      properties:
+        decision_id: {"type":"string"}
+        run_id: {"type":"string"}
+        action: {"type":"string"}
+        before_version_id: {"type":"string"}
+        after_version_id: {"type":"string"}
+        reason: {"type":"string"}
+        experiment_ids:
+          type: "array"
+          items: {"type":"string"}
+        created_at:
+          type: "string"
+          format: "date-time"
+    RunPage:
+      type: "object"
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Run"}
+        next_cursor: {"type":"string"}
+    Versions:
+      type: "object"
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Version"}
+        current_version_id: {"type":"string"}
+        next_cursor: {"type":"string"}
+    DecisionPage:
+      type: "object"
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/VersionDecision"}
+        next_cursor: {"type":"string"}

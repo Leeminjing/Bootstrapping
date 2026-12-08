@@ -1,0 +1,18 @@
+[Unit]
+Description=Bootstrapping isolated BuildKit worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=bootstrapping-build
+Group=bootstrapping-build
+Environment=HOME=/var/lib/bootstrapping-build
+RuntimeDirectory=bootstrapping-build
+Environment=XDG_RUNTIME_DIR=/run/bootstrapping-build
+StateDirectory=bootstrapping-build
+ExecStart=/usr/bin/rootlesskit --net=slirp4netns --disable-host-loopback --copy-up=/etc --port-driver=builtin --publish=0.0.0.0:1234:1234/tcp /usr/local/bin/buildkitd --config=/etc/bootstrapping-buildkit/buildkitd.toml --root=/var/lib/bootstrapping-build/state
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

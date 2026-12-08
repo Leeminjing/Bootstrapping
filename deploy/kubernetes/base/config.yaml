@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bootstrapping-config
+  namespace: bootstrapping-system
+  labels:
+    bootstrapping.io/phase: schema
+data:
+  config.json: |
+    {
+      "http": {"listen_addr": ":8080"},
+      "oidc": {
+        "issuer_url": "${OIDC_ISSUER_URL}",
+        "api_audience": "bootstrapping-api",
+        "browser_client_id": "bootstrapping-workbench"
+      },
+      "postgres": {"dsn": "${POSTGRES_DSN}"},
+      "temporal": {
+        "address": "${TEMPORAL_ADDRESS}",
+        "namespace": "${TEMPORAL_NAMESPACE}",
+        "job_task_queue": "touchstone-job",
+        "optimization_task_queue": "bootstrapping-run",
+        "tls_server_name": "${TEMPORAL_TLS_SERVER_NAME}",
+        "tls_ca_file": "${TEMPORAL_TLS_CA_FILE}",
+        "client_cert_file": "${TEMPORAL_CLIENT_CERT_FILE}",
+        "client_key_file": "${TEMPORAL_CLIENT_KEY_FILE}"
+      },
+      "s3": {
+        "endpoint": "${S3_ENDPOINT}",
+        "region": "${S3_REGION}",
+        "bucket": "${S3_BUCKET}",
+        "force_path_style": true
+      },
+      "clickhouse": {"dsn": "${CLICKHOUSE_DSN}"},
+      "sandbox": {
+        "namespace": "bootstrapping-execution",
+        "runtime_class_name": "kata",
+        "node_selector": {"bootstrapping.io/node": "execution"},
+        "image_pull_secret": "${SANDBOX_IMAGE_PULL_SECRET}"
+      },
+      "runner": {
+        "image_ref": "${RUNNER_IMAGE_REF}",
+        "callback_addr": "bootstrapping-runner.bootstrapping-system.svc.cluster.local:9090",
+        "grpc_listen_addr": ":9090",
+        "tls_cert_file": "/mnt/runner-tls/tls.crt",
+        "tls_key_file": "/mnt/runner-tls/tls.key",
+        "tls_ca_file": "/mnt/runner-ca/ca.crt"
+      },
+      "buildkit": {
+        "address": "${BUILDKIT_ADDRESS}",
+        "tls_ca_file": "/mnt/buildkit-client/ca.crt",
+        "tls_cert_file": "/mnt/buildkit-client/tls.crt",
+        "tls_key_file": "/mnt/buildkit-client/tls.key"
+      },
+      "registry": {"repository_prefix": "${OCI_REPOSITORY_PREFIX}"},
+      "model_gateway": {
+        "url": "https://bootstrapping-runner.bootstrapping-system.svc.cluster.local:9090",
+        "upstream_url": "${MODEL_UPSTREAM_URL}",
+        "upstream_credential_secret_ref": "/mnt/model-upstream/token"
+      },
+      "telemetry": {
+        "otlp_endpoint": "${OTEL_ENDPOINT}"
+      }
+    }

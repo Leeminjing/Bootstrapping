@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: touchstone-migrate
+  namespace: bootstrapping-system
+  labels:
+    bootstrapping.io/phase: schema
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector:
+        bootstrapping.io/node: service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: control
+          image: bootstrapping-control
+          command: ["/usr/local/bin/touchstone-migrate"]
+          args: ["--config", "/etc/bootstrapping/config.json"]
+          envFrom:
+            - secretRef: {name: bootstrapping-connections}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/bootstrapping
+              readOnly: true
+      volumes:
+        - name: config
+          configMap: {name: bootstrapping-config}

@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bootstrapping-platform
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: bootstrapping-platform
+spec:
+  selector:
+    app.kubernetes.io/name: registry
+  ports:
+    - name: https
+      port: 5000
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: registry
+  namespace: bootstrapping-platform
+spec:
+  serviceName: registry
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: registry
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: registry
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        bootstrapping.io/node: service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: registry
+          image: registry:3.0.0
+          env:
+            - name: REGISTRY_AUTH
+              value: htpasswd
+            - name: REGISTRY_AUTH_HTPASSWD_REALM
+              value: Bootstrapping OCI Registry
+            - name: REGISTRY_AUTH_HTPASSWD_PATH
+              value: /etc/registry-auth/htpasswd
+            - name: REGISTRY_HTTP_TLS_CERTIFICATE
+              value: /etc/registry-tls/tls.crt
+            - name: REGISTRY_HTTP_TLS_KEY
+              value: /etc/registry-tls/tls.key
+            - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
+              value: /var/lib/registry
+            - name: REGISTRY_HTTP_SECRET
+              valueFrom:
+                secretKeyRef: {name: bootstrapping-registry-auth, key: http-secret}
+          ports:
+            - name: https
+              containerPort: 5000
+          readinessProbe:
+            tcpSocket: {port: https}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/registry
+            - name: tls
+              mountPath: /etc/registry-tls
+              readOnly: true
+            - name: auth
+              mountPath: /etc/registry-auth
+              readOnly: true
+      volumes:
+        - name: tls
+          secret: {secretName: bootstrapping-registry-tls}
+        - name: auth
+          secret: {secretName: bootstrapping-registry-auth}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 100Gi

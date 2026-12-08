@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+web/dist/
+playwright-report/
+test-results/
+bin/
+.env
+*.key
+*-secrets.json

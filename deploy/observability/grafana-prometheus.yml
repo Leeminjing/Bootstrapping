@@ -1,0 +1,10 @@
+apiVersion: 1
+
+datasources:
+  - name: Platform metrics
+    type: prometheus
+    access: proxy
+    uid: bootstrapping-prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

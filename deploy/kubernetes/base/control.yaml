@@ -1,0 +1,171 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: touchstone-api
+  namespace: bootstrapping-system
+spec:
+  selector:
+    app.kubernetes.io/name: touchstone-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bootstrapping-runner
+  namespace: bootstrapping-system
+spec:
+  selector:
+    bootstrapping.io/runner-endpoint: "true"
+  ports:
+    - name: https
+      port: 9090
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: touchstone-api
+  namespace: bootstrapping-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: touchstone-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: touchstone-api
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        bootstrapping.io/node: service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: control
+          image: bootstrapping-control
+          command: ["/usr/local/bin/touchstone-api"]
+          args: ["--config", "/etc/bootstrapping/config.json"]
+          envFrom:
+            - secretRef: {name: bootstrapping-connections}
+          env:
+            - name: DOCKER_CONFIG
+              value: /mnt/registry
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/bootstrapping
+              readOnly: true
+            - name: buildkit-client
+              mountPath: /mnt/buildkit-client
+              readOnly: true
+            - name: registry-client
+              mountPath: /mnt/registry
+              readOnly: true
+            - name: temporal-tls
+              mountPath: /mnt/temporal-client
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap: {name: bootstrapping-config}
+        - name: buildkit-client
+          secret: {secretName: bootstrapping-buildkit-client}
+        - name: registry-client
+          secret:
+            secretName: bootstrapping-registry-client
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        - name: temporal-tls
+          secret: {secretName: bootstrapping-temporal-client, optional: true}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: touchstone-worker
+  namespace: bootstrapping-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: touchstone-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: touchstone-worker
+        bootstrapping.io/runner-endpoint: "true"
+    spec:
+      serviceAccountName: bootstrapping-sandbox-controller
+      nodeSelector:
+        bootstrapping.io/node: service
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: control
+          image: bootstrapping-control
+          command: ["/usr/local/bin/touchstone-worker"]
+          args: ["--config", "/etc/bootstrapping/config.json"]
+          envFrom:
+            - secretRef: {name: bootstrapping-connections}
+          ports:
+            - name: https
+              containerPort: 9090
+          readinessProbe:
+            httpGet: {scheme: HTTPS, path: /healthz, port: https}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {memory: 2Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/bootstrapping
+              readOnly: true
+            - name: runner-tls
+              mountPath: /mnt/runner-tls
+              readOnly: true
+            - name: runner-ca
+              mountPath: /mnt/runner-ca
+              readOnly: true
+            - name: model-upstream
+              mountPath: /mnt/model-upstream
+              readOnly: true
+            - name: temporal-tls
+              mountPath: /mnt/temporal-client
+              readOnly: true
+      volumes:
+        - name: config
+          configMap: {name: bootstrapping-config}
+        - name: runner-tls
+          secret: {secretName: bootstrapping-runner-tls}
+        - name: runner-ca
+          configMap: {name: bootstrapping-runner-ca}
+        - name: model-upstream
+          secret: {secretName: bootstrapping-model-upstream}
+        - name: temporal-tls
+          secret: {secretName: bootstrapping-temporal-client, optional: true}

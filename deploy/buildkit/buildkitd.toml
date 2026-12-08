@@ -1,0 +1,16 @@
+[grpc]
+  address = ["tcp://0.0.0.0:1234"]
+
+[grpc.tls]
+  ca = "/etc/bootstrapping-buildkit/ca.crt"
+  cert = "/etc/bootstrapping-buildkit/tls.crt"
+  key = "/etc/bootstrapping-buildkit/tls.key"
+
+[worker.oci]
+  enabled = true
+  rootless = true
+  noProcessSandbox = false
+  gc = true
+
+[worker.containerd]
+  enabled = false

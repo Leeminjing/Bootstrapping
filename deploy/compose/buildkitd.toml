@@ -1,0 +1,10 @@
+[grpc]
+  address = ["tcp://0.0.0.0:1234"]
+
+[grpc.tls]
+  ca = "/etc/buildkit/tls/ca.crt"
+  cert = "/etc/buildkit/tls/tls.crt"
+  key = "/etc/buildkit/tls/tls.key"
+
+[registry."registry:5000"]
+  http = true
