@@ -9,3 +9,12 @@ bin/
 .env
 *.key
 *-secrets.json
+
+/AGENTS.md
+/DecisionTree.md
+/DecisionTreeHistory.md
+/ObjectNFunction.md
+/Technology.md
+/ToDo.md
+/SKILL/
+/docs/
