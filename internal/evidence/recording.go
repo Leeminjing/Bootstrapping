@@ -187,9 +187,8 @@ func (s *Service) PrepareTrial(ctx context.Context, trial TrialResult) (TrialRes
 	return trial, nil
 }
 
-// ArchiveTrialResult is called in the transaction that conditionally marks
-// this execution current and terminal. Preparation performs all object writes
-// before opening that transaction.
+// ArchiveTrialResult records the result of the current execution in the
+// caller's transaction. Preparation completes object writes before that transaction.
 func (s *Service) ArchiveTrialResult(ctx context.Context, tx pgx.Tx, trial TrialResult) error {
 	if _, err := blobKey(trial.ProjectID, trial.Recording); err != nil {
 		return fmt.Errorf("%w: trial evidence must be prepared before committing", domainerr.ErrInvalid)

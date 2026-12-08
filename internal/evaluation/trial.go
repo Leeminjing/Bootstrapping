@@ -41,14 +41,14 @@ type trialOutcome struct {
 }
 
 type executionLease struct {
-	Plan       FrozenPlan
-	Agent      catalog.AgentExecution
-	Item       FrozenItem
-	TraceID    string
-	Generation int64
-	StartedAt  time.Time
-	Terminal   bool
-	Cancel     bool
+	Plan          FrozenPlan
+	Agent         catalog.AgentExecution
+	Item          FrozenItem
+	TraceID       string
+	Generation    int64
+	StartedAt     time.Time
+	SkipExecution bool
+	Cancel        bool
 }
 
 func makeTrial(ref jobRef, item string, sample, attempt int, previous string) trialRef {
@@ -153,9 +153,10 @@ func (s *Service) claimTrial(ctx context.Context, ref trialRef) (executionLease,
 	}
 	lease.Item = lease.Plan.Items[ordinal]
 	err = tx.QueryRow(ctx, `UPDATE evaluation_trials SET state='running',started_at=COALESCE(started_at,clock_timestamp()),generation=generation+1
-		WHERE id=$1 AND state IN ('queued','running') RETURNING generation,started_at`, ref.ID).Scan(&lease.Generation, &lease.StartedAt)
+		WHERE id=$1 AND state IN ('queued','running') AND NOT score_archived
+		RETURNING generation,started_at`, ref.ID).Scan(&lease.Generation, &lease.StartedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		lease.Terminal = true
+		lease.SkipExecution = true
 	} else if err != nil {
 		return executionLease{}, err
 	}
@@ -185,7 +186,7 @@ func (s *Service) runTrial(ctx context.Context, ref trialRef) (trialOutcome, err
 	if err != nil || lease.Cancel {
 		return trialOutcome{}, err
 	}
-	if !lease.Terminal {
+	if !lease.SkipExecution {
 		if err := s.executeClaimedTrial(ctx, ref, lease); err != nil {
 			return trialOutcome{}, err
 		}
@@ -276,8 +277,11 @@ func (s *Service) commitTrial(ctx context.Context, ref trialRef, generation int6
 	if cancelled {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `UPDATE evaluation_trials SET state=$2,ended_at=clock_timestamp()
-		WHERE id=$1 AND state='running' AND generation=$3`, ref.ID, result.Status, generation)
+	scored := result.Status == "scored"
+	tag, err := tx.Exec(ctx, `UPDATE evaluation_trials SET score_archived=$4,
+		state=CASE WHEN $4 THEN state ELSE $2 END,
+		ended_at=CASE WHEN $4 THEN ended_at ELSE clock_timestamp() END
+		WHERE id=$1 AND state='running' AND generation=$3 AND NOT score_archived`, ref.ID, result.Status, generation, scored)
 	if err != nil {
 		return err
 	}
@@ -287,22 +291,15 @@ func (s *Service) commitTrial(ctx context.Context, ref trialRef, generation int6
 	if err := s.evidence.ArchiveTrialResult(ctx, tx, result); err != nil {
 		return err
 	}
+	if scored {
+		return tx.Commit(ctx)
+	}
 	if result.Status == "failed" && retry {
 		if err := insertTrial(ctx, tx, makeTrial(ref.jobRef, ref.ItemID, ref.Sample, ref.Attempt+1, ref.ID)); err != nil {
 			return err
 		}
-	} else {
-		status := "missing"
-		if result.Status == "scored" {
-			status = "scored"
-		}
-		if _, err := tx.Exec(ctx, `UPDATE evaluation_samples SET state=$4 WHERE experiment_id=$1 AND item_id=$2 AND sample_no=$3`,
-			ref.ExperimentID, ref.ItemID, ref.Sample, status); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE evaluation_jobs SET completed_samples=completed_samples+1 WHERE id=$1`, ref.JobID); err != nil {
-			return err
-		}
+	} else if err := completeSample(ctx, tx, ref, "missing"); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE evaluation_experiments SET revision=revision+1,updated_at=clock_timestamp() WHERE id=$1`, ref.ExperimentID); err != nil {
 		return err
@@ -319,7 +316,44 @@ func (s *Service) cleanupTrial(ctx context.Context, ref trialRef) error {
 	if err = s.runner.ReleaseTrial(ctx, ref.ProjectID, ref.ID); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `UPDATE evaluation_trials SET cleaned_up=true WHERE id=$1`, ref.ID)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// Match the archive transaction's lock order. Release runs outside the
+	// transaction, and only the first cleanup can settle the archived score.
+	if _, err := tx.Exec(ctx, `SELECT id FROM evaluation_jobs WHERE id=$1 FOR UPDATE`, ref.JobID); err != nil {
+		return err
+	}
+	var scored bool
+	err = tx.QueryRow(ctx, `UPDATE evaluation_trials SET cleaned_up=true,
+		state=CASE WHEN score_archived THEN 'scored' ELSE state END,
+		ended_at=CASE WHEN score_archived THEN clock_timestamp() ELSE ended_at END
+		WHERE id=$1 AND NOT cleaned_up RETURNING score_archived`, ref.ID).Scan(&scored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if scored {
+		if err := completeSample(ctx, tx, ref, "scored"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE evaluation_experiments SET revision=revision+1,updated_at=clock_timestamp() WHERE id=$1`, ref.ExperimentID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func completeSample(ctx context.Context, tx pgx.Tx, ref trialRef, status string) error {
+	if _, err := tx.Exec(ctx, `UPDATE evaluation_samples SET state=$4 WHERE experiment_id=$1 AND item_id=$2 AND sample_no=$3`,
+		ref.ExperimentID, ref.ItemID, ref.Sample, status); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE evaluation_jobs SET completed_samples=completed_samples+1 WHERE id=$1`, ref.JobID)
 	return err
 }
 

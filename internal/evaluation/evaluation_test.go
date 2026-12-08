@@ -124,11 +124,12 @@ func TestPrivateVerifierIsolationAndObservationParentage(t *testing.T) {
 }
 
 type lifecycleRunner struct {
-	mu       sync.Mutex
-	works    map[string]bool
-	calls    map[string]int
-	releases map[string]int
-	dropped  string
+	mu        sync.Mutex
+	works     map[string]bool
+	calls     map[string]int
+	releases  map[string]int
+	dropped   string
+	onRelease func(context.Context, string, int) error
 }
 
 func (r *lifecycleRunner) ExecuteTrial(_ context.Context, test Execution) (RunResult, error) {
@@ -148,10 +149,13 @@ func (r *lifecycleRunner) ExecuteTrial(_ context.Context, test Execution) (RunRe
 		Artifacts: []evidence.Artifact{{Key: "out/report.txt", Data: []byte("score evidence")}}}, nil
 }
 
-func (r *lifecycleRunner) ReleaseTrial(_ context.Context, _, id string) error {
+func (r *lifecycleRunner) ReleaseTrial(ctx context.Context, _, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.releases[id]++
+	if r.onRelease != nil {
+		return r.onRelease(ctx, id, r.releases[id])
+	}
 	return nil
 }
 
@@ -258,6 +262,26 @@ func TestPersistedJobLifecycle(t *testing.T) {
 	firstRetry := makeTrial(job, item.ID, 0, 1, first.ID)
 	runner.dropped = first.ID
 	runner.works[firstRetry.ID] = true
+	runner.onRelease = func(ctx context.Context, id string, call int) error {
+		if id != firstRetry.ID {
+			return nil
+		}
+		var trialState, sampleState string
+		var scored, archivedArtifact bool
+		err := pool.QueryRow(ctx, `SELECT t.state,s.state,
+			EXISTS (SELECT 1 FROM evidence_trial_scores WHERE trial_id=t.id AND metric='quality' AND value=0),
+			EXISTS (SELECT 1 FROM evidence_artifacts WHERE trial_id=t.id AND artifact_key='out/report.txt')
+			FROM evaluation_trials t JOIN evaluation_samples s USING(experiment_id,item_id,sample_no)
+			WHERE t.id=$1`, id).Scan(&trialState, &sampleState, &scored, &archivedArtifact)
+		if err != nil || trialState != "running" || sampleState != "pending" || !scored || !archivedArtifact {
+			t.Errorf("while releasing scored trial: trial=%q sample=%q score archived=%t artifact archived=%t error=%v",
+				trialState, sampleState, scored, archivedArtifact, err)
+		}
+		if call == 1 {
+			return errors.New("fixture sandbox release interrupted")
+		}
+		return nil
+	}
 	runWorkflow(t, service, job)
 	result, err := service.GetArchivedResult(ctx, project.ID, experiment.ID)
 	if err != nil {
@@ -270,7 +294,7 @@ func TestPersistedJobLifecycle(t *testing.T) {
 	if optional := result.Scores["optional"]; optional.Value != nil || optional.Valid != 0 || optional.Missing != 2 {
 		t.Fatalf("invalid optional metric must be archived as missing: %+v", optional)
 	}
-	if runner.calls[first.ID] != 2 || runner.calls[firstRetry.ID] != 1 || len(runner.releases) != 4 {
+	if runner.calls[first.ID] != 2 || runner.calls[firstRetry.ID] != 1 || runner.releases[firstRetry.ID] != 2 || len(runner.releases) != 4 {
 		t.Fatalf("technical retry, business retry or cleanup mismatch: %+v %+v", runner.calls, runner.releases)
 	}
 	baseline, err := service.FindComparableBaseline(ctx, project.ID, agent.Ref, plan, "quality", 0.5)
@@ -306,6 +330,38 @@ func TestPersistedJobLifecycle(t *testing.T) {
 	cancelled, err := service.GetArchivedResult(ctx, project.ID, pending.ID)
 	if err != nil || !cancelled.Cancelled || cancelled.Scores["quality"].Missing != 2 || runner.releases[window.Trials[0].ID] != 1 {
 		t.Fatalf("unexpected cancellation settlement: %+v, %v", cancelled, err)
+	}
+
+	archived, err := service.SubmitExperiment(ctx, project.ID, "cancel-after-archive", agent.Ref, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivedJob := jobRef{ProjectID: project.ID, ExperimentID: archived.ID, JobID: archived.JobID}
+	if _, err := service.beginJob(ctx, archivedJob); err != nil {
+		t.Fatal(err)
+	}
+	window, err = service.queueWindow(ctx, archivedJob, 0, 1)
+	if err != nil || len(window.Trials) != 1 {
+		t.Fatalf("prepare sample to archive before cancellation: %+v, %v", window, err)
+	}
+	scoredTrial := window.Trials[0]
+	runner.works[scoredTrial.ID] = true
+	lease, err := service.claimTrial(ctx, scoredTrial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.executeClaimedTrial(ctx, scoredTrial, lease); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CancelJob(ctx, project.ID, archived.ID); err != nil {
+		t.Fatal(err)
+	}
+	runWorkflow(t, service, archivedJob)
+	cancelled, err = service.GetArchivedResult(ctx, project.ID, archived.ID)
+	quality = cancelled.Scores["quality"]
+	if err != nil || !cancelled.Cancelled || quality.Value == nil || *quality.Value != 0 ||
+		quality.Valid != 1 || quality.Missing != 1 || runner.releases[scoredTrial.ID] != 1 {
+		t.Fatalf("cancellation lost an archived score or failed to clean up: %+v, %v", cancelled, err)
 	}
 }
 

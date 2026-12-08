@@ -165,21 +165,22 @@ func (s *Service) settleJob(ctx context.Context, ref jobRef, forceCancel bool) e
 }
 
 func (s *Service) cancelTrials(ctx context.Context, job jobRef) error {
-	rows, err := s.db.Query(ctx, `SELECT t.id,t.item_id,t.sample_no,t.attempt_no,COALESCE(t.retry_of,''),i.trace_id,t.state,t.started_at
+	rows, err := s.db.Query(ctx, `SELECT t.id,t.item_id,t.sample_no,t.attempt_no,COALESCE(t.retry_of,''),i.trace_id,t.state,t.started_at,t.score_archived
 		FROM evaluation_trials t JOIN evaluation_items i ON i.experiment_id=t.experiment_id AND i.item_id=t.item_id
 		WHERE t.experiment_id=$1 AND (NOT t.cleaned_up OR t.state IN ('queued','running')) ORDER BY t.id`, job.ExperimentID)
 	if err != nil {
 		return err
 	}
 	type cancelledTrial struct {
-		ref     trialRef
-		trace   string
-		state   string
-		started *time.Time
+		ref           trialRef
+		trace         string
+		state         string
+		started       *time.Time
+		scoreArchived bool
 	}
 	trials, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cancelledTrial, error) {
 		trial := cancelledTrial{ref: trialRef{jobRef: job}}
-		err := row.Scan(&trial.ref.ID, &trial.ref.ItemID, &trial.ref.Sample, &trial.ref.Attempt, &trial.ref.RetryOf, &trial.trace, &trial.state, &trial.started)
+		err := row.Scan(&trial.ref.ID, &trial.ref.ItemID, &trial.ref.Sample, &trial.ref.Attempt, &trial.ref.RetryOf, &trial.trace, &trial.state, &trial.started, &trial.scoreArchived)
 		return trial, err
 	})
 	if err != nil {
@@ -189,7 +190,7 @@ func (s *Service) cancelTrials(ctx context.Context, job jobRef) error {
 		if err := s.cleanupTrial(ctx, trial.ref); err != nil {
 			return err
 		}
-		if trial.state != "queued" && trial.state != "running" {
+		if trial.scoreArchived || (trial.state != "queued" && trial.state != "running") {
 			continue
 		}
 		record := evidence.TrialResult{ProjectID: job.ProjectID, ExperimentID: job.ExperimentID, ItemID: trial.ref.ItemID,
